@@ -47,7 +47,7 @@ async fn profile_command(self_: ProfileCommand) -> Result<EmbedsContents<'_>> {
 		if let Some(joined_at) = member.joined_at {
 			fields.push((
 				USABLE_LOCALES.lookup(&lang_id, "user_profile-joined_date"),
-				format!("<t:{}>", joined_at.timestamp()),
+				format!("<t:{}>", joined_at.unix_timestamp()),
 				true,
 			));
 		}
@@ -163,7 +163,7 @@ fn get_fields(lang_id: &LanguageIdentifier, user: User) -> Vec<(String, String, 
 		),
 		(
 			USABLE_LOCALES.lookup(lang_id, "user_profile-creation_date"),
-			format!("<t:{}>", user.id.created_at().timestamp()),
+			format!("<t:{}>", user.id.created_at().unix_timestamp()),
 			true,
 		),
 		(

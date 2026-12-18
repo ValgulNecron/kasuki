@@ -62,7 +62,11 @@ impl Handler {
 		let active_guild = shared::database::guild_data::ActiveModel {
 			guild_id: Set(guild.id.to_string()),
 			guild_name: Set(guild.name.to_string()),
-			updated_at: Set(guild.joined_at.naive_utc()),
+			updated_at: Set(chrono::DateTime::from_timestamp_millis(
+				guild.joined_at.unix_timestamp_millis(),
+			)
+			.unwrap_or_default()
+			.naive_utc()),
 		};
 
 		// Upsert: insert new guild or update name/timestamp if it already exists
