@@ -36,6 +36,7 @@ async fn anime_random_image_command(self_: AnimeRandomImageCommand) -> Result<Em
 }
 
 /// Where a SFW image type is fetched from, now that waifu.pics is gone.
+#[derive(Clone, Copy)]
 enum SfwSource {
 	/// nekos.best: `results[0].url`.
 	NekosBest(&'static str),
@@ -76,12 +77,18 @@ fn sfw_source(image_type: &str) -> Option<SfwSource> {
 	})
 }
 
-async fn fetch_sfw_image_url(source: SfwSource) -> Result<String> {
-	// Danbooru rejects requests without a User-Agent.
-	let client = reqwest::Client::builder()
-		.user_agent(concat!("kasuki/", env!("CARGO_PKG_VERSION")))
-		.build()?;
+/// nekos.best and Danbooru (API and CDN) answer 403 to requests without a User-Agent.
+fn http_client() -> &'static reqwest::Client {
+	static CLIENT: std::sync::LazyLock<reqwest::Client> = std::sync::LazyLock::new(|| {
+		reqwest::Client::builder()
+			.user_agent(concat!("kasuki/", env!("CARGO_PKG_VERSION")))
+			.build()
+			.expect("failed to build the HTTP client")
+	});
+	&CLIENT
+}
 
+async fn fetch_sfw_image_url(source: SfwSource) -> Result<String> {
 	let (url, pointer) = match source {
 		SfwSource::NekosBest(category) => (
 			format!("https://nekos.best/api/v2/{}", category),
@@ -107,7 +114,7 @@ async fn fetch_sfw_image_url(source: SfwSource) -> Result<String> {
 		),
 	};
 
-	let json: serde_json::Value = client
+	let json: serde_json::Value = http_client()
 		.get(&url)
 		.send()
 		.await?
@@ -127,9 +134,20 @@ pub async fn random_sfw_image_content<'a>(
 	let source =
 		sfw_source(&image_type).ok_or_else(|| anyhow!("Unknown image type {}", image_type))?;
 
-	let image_url = fetch_sfw_image_url(source).await?;
+	// A Danbooru post can be a video or have no file; try another random one.
+	let mut last_error = anyhow!("No image found");
+	for _ in 0..3 {
+		let attempt = async {
+			let image_url = fetch_sfw_image_url(source).await?;
+			image_embed(image_url, title.clone()).await
+		};
+		match attempt.await {
+			Ok(embeds) => return Ok(embeds),
+			Err(e) => last_error = e,
+		}
+	}
 
-	image_embed(image_url, title).await
+	Err(last_error)
 }
 
 pub async fn random_image_content<'a>(
@@ -150,14 +168,25 @@ pub async fn random_image_content<'a>(
 }
 
 async fn image_embed<'a>(image_url: String, title: String) -> Result<EmbedsContents<'a>> {
-	let extension = image_url
-		.rsplit('.')
-		.next()
-		.filter(|ext| matches!(*ext, "gif" | "png" | "jpg" | "jpeg" | "webp"))
-		.unwrap_or("gif")
-		.to_string();
+	let response = http_client()
+		.get(&image_url)
+		.send()
+		.await?
+		.error_for_status()?;
 
-	let response = reqwest::get(image_url).await?;
+	let content_type = response
+		.headers()
+		.get(reqwest::header::CONTENT_TYPE)
+		.and_then(|v| v.to_str().ok())
+		.unwrap_or_default();
+
+	let extension = match content_type {
+		"image/gif" => "gif",
+		"image/png" => "png",
+		"image/jpeg" => "jpg",
+		"image/webp" => "webp",
+		other => return Err(anyhow!("{} is not an image ({})", image_url, other)),
+	};
 
 	let bytes = response.bytes().await?;
 
@@ -174,4 +203,40 @@ async fn image_embed<'a>(image_url: String, title: String) -> Result<EmbedsConte
 	let embed_contents = EmbedsContents::new(vec![embed_content]).add_files(vec![file]);
 
 	Ok(embed_contents)
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	const SFW_TYPES: [&str; 23] = [
+		"waifu", "neko", "shinobu", "megumin", "cuddle", "cry", "hug", "awoo", "kiss", "lick",
+		"pat", "smug", "blush", "smile", "wave", "highfive", "nom", "bite", "slap", "kick",
+		"happy", "wink", "dance",
+	];
+
+	/// Calls every real image site, so it is ignored by default.
+	/// Run with `cargo test -p bot random_image -- --ignored --nocapture`.
+	#[tokio::test]
+	#[ignore]
+	async fn every_sfw_type_returns_an_image() {
+		let mut failures = Vec::new();
+		for image_type in SFW_TYPES {
+			let result = async {
+				let source = sfw_source(image_type).ok_or_else(|| anyhow!("no source"))?;
+				let url = fetch_sfw_image_url(source).await?;
+				let embeds = image_embed(url.clone(), String::new()).await?;
+				Ok::<_, anyhow::Error>((url, embeds))
+			}
+			.await;
+			match result {
+				Ok((url, _)) => println!("ok   {image_type:<9} {url}"),
+				Err(e) => {
+					println!("FAIL {image_type:<9} {e:#}");
+					failures.push(image_type);
+				},
+			}
+		}
+		assert!(failures.is_empty(), "failed: {failures:?}");
+	}
 }
