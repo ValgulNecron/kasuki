@@ -33,7 +33,7 @@ impl AppState {
 	pub fn new(
 		config: Arc<Config>, db: sea_orm::DatabaseConnection, jwt_secret_bytes: Vec<u8>,
 		user_cache: Arc<CacheInterface>,
-	) -> Self {
+	) -> anyhow::Result<Self> {
 		let cache_cfg = &config.api.cache;
 
 		let auth_codes = Cache::builder()
@@ -46,10 +46,12 @@ impl AppState {
 			.time_to_live(Duration::from_secs(cache_cfg.oauth_state_ttl_secs))
 			.build();
 
-		let jwt_encoding_key = jsonwebtoken::EncodingKey::from_secret(&jwt_secret_bytes);
-		let jwt_decoding_key = jsonwebtoken::DecodingKey::from_secret(&jwt_secret_bytes);
+		let jwt_encoding_key = jsonwebtoken::EncodingKey::from_secret(&jwt_secret_bytes)
+			.map_err(|e| anyhow::anyhow!("Invalid JWT secret: {}", e))?;
+		let jwt_decoding_key = jsonwebtoken::DecodingKey::from_secret(&jwt_secret_bytes)
+			.map_err(|e| anyhow::anyhow!("Invalid JWT secret: {}", e))?;
 
-		Self {
+		Ok(Self {
 			config,
 			http_client: reqwest::Client::new(),
 			user_cache,
@@ -58,7 +60,7 @@ impl AppState {
 			db: Arc::new(db),
 			jwt_encoding_key,
 			jwt_decoding_key,
-		}
+		})
 	}
 
 	/// Write user data to the cache (serialized as JSON).

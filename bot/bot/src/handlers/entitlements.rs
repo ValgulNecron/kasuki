@@ -92,7 +92,14 @@ async fn insert_guild_subscription(
 		guild_id: Set(guild_id.clone()),
 		entitlement_id: Set(entitlement.id.to_string()),
 		sku_id: Set(entitlement.sku_id.to_string()),
-		created_at: Set(entitlement.starts_at.unwrap_or_default().naive_utc()),
+		created_at: Set(chrono::DateTime::from_timestamp_millis(
+			entitlement
+				.starts_at
+				.unwrap_or_default()
+				.unix_timestamp_millis(),
+		)
+		.unwrap_or_default()
+		.naive_utc()),
 		updated_at: Default::default(),
 		expired_at: Default::default(),
 	};
@@ -128,7 +135,14 @@ async fn insert_user_subscription(
 		user_id: Set(user_id.clone()),
 		entitlement_id: Set(entitlement.id.to_string()),
 		sku_id: Set(entitlement.sku_id.to_string()),
-		created_at: Set(entitlement.starts_at.unwrap_or_default().naive_utc()),
+		created_at: Set(chrono::DateTime::from_timestamp_millis(
+			entitlement
+				.starts_at
+				.unwrap_or_default()
+				.unix_timestamp_millis(),
+		)
+		.unwrap_or_default()
+		.naive_utc()),
 		updated_at: Default::default(),
 		expired_at: Default::default(),
 	};

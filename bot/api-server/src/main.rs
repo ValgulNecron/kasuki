@@ -47,7 +47,10 @@ async fn main() -> anyhow::Result<()> {
 
 	let user_cache = CacheInterface::from_config_or_default(&config.cache, "user").await;
 
-	let state = AppState::new(config, db, jwt_secret_bytes, user_cache);
+	let state = AppState::new(config, db, jwt_secret_bytes, user_cache).map_err(|e| {
+		error!(error = %e, "failed to initialize api state");
+		e
+	})?;
 
 	api::start_api_server(state).await;
 
