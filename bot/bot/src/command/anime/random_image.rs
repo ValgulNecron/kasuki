@@ -15,7 +15,7 @@ use uuid::Uuid;
 	contexts = [Guild, BotDm, PrivateChannel],
 	install_contexts = [Guild, User],
 	args = [(name = "image_type", desc = "Type of the image you want.", arg_type = String, required = true, autocomplete = false,
-		choices = [(name = "waifu"), (name = "neko"), (name = "shinobu"), (name = "megumin"), (name = "bully"), (name = "cuddle"), (name = "cry"), (name = "hug"), (name = "awoo"), (name = "kiss"), (name = "lick"), (name = "pat"), (name = "smug"), (name = "blush"), (name = "smile"), (name = "wave"), (name = "highfive"), (name = "nom"), (name = "bite"), (name = "slap"), (name = "kill"), (name = "kick"), (name = "happy"), (name = "wink"), (name = "dance")])],
+		choices = [(name = "waifu"), (name = "neko"), (name = "shinobu"), (name = "megumin"), (name = "cuddle"), (name = "cry"), (name = "hug"), (name = "awoo"), (name = "kiss"), (name = "lick"), (name = "pat"), (name = "smug"), (name = "blush"), (name = "smile"), (name = "wave"), (name = "highfive"), (name = "nom"), (name = "bite"), (name = "slap"), (name = "kick"), (name = "happy"), (name = "wink"), (name = "dance")])],
 )]
 async fn anime_random_image_command(self_: AnimeRandomImageCommand) -> Result<EmbedsContents<'_>> {
 	let cx = CommandContext::new(
@@ -32,7 +32,104 @@ async fn anime_random_image_command(self_: AnimeRandomImageCommand) -> Result<Em
 	let lang_id = cx.lang_id().await;
 	let title = USABLE_LOCALES.lookup(&lang_id, "anime_random_image-title");
 
-	random_image_content(image_type, title, "sfw").await
+	random_sfw_image_content(image_type, title).await
+}
+
+/// Where a SFW image type is fetched from, now that waifu.pics is gone.
+enum SfwSource {
+	/// nekos.best: `results[0].url`.
+	NekosBest(&'static str),
+	/// otakugifs.xyz: `url`.
+	OtakuGifs(&'static str),
+	/// Danbooru random post limited to the general rating: `file_url`.
+	Danbooru(&'static str),
+	/// Nekosia: `image.original.url`.
+	Nekosia(&'static str),
+}
+
+fn sfw_source(image_type: &str) -> Option<SfwSource> {
+	Some(match image_type {
+		"shinobu" => SfwSource::Danbooru("oshino_shinobu"),
+		"megumin" => SfwSource::Danbooru("megumin"),
+		"awoo" => SfwSource::Nekosia("wolfgirl"),
+		"lick" => SfwSource::OtakuGifs("lick"),
+		"waifu" => SfwSource::NekosBest("waifu"),
+		"neko" => SfwSource::NekosBest("neko"),
+		"cuddle" => SfwSource::NekosBest("cuddle"),
+		"cry" => SfwSource::NekosBest("cry"),
+		"hug" => SfwSource::NekosBest("hug"),
+		"kiss" => SfwSource::NekosBest("kiss"),
+		"pat" => SfwSource::NekosBest("pat"),
+		"smug" => SfwSource::NekosBest("smug"),
+		"blush" => SfwSource::NekosBest("blush"),
+		"smile" => SfwSource::NekosBest("smile"),
+		"wave" => SfwSource::NekosBest("wave"),
+		"highfive" => SfwSource::NekosBest("highfive"),
+		"nom" => SfwSource::NekosBest("nom"),
+		"bite" => SfwSource::NekosBest("bite"),
+		"slap" => SfwSource::NekosBest("slap"),
+		"kick" => SfwSource::NekosBest("kick"),
+		"happy" => SfwSource::NekosBest("happy"),
+		"wink" => SfwSource::NekosBest("wink"),
+		"dance" => SfwSource::NekosBest("dance"),
+		_ => return None,
+	})
+}
+
+async fn fetch_sfw_image_url(source: SfwSource) -> Result<String> {
+	// Danbooru rejects requests without a User-Agent.
+	let client = reqwest::Client::builder()
+		.user_agent(concat!("kasuki/", env!("CARGO_PKG_VERSION")))
+		.build()?;
+
+	let (url, pointer) = match source {
+		SfwSource::NekosBest(category) => (
+			format!("https://nekos.best/api/v2/{}", category),
+			"/results/0/url",
+		),
+		SfwSource::OtakuGifs(reaction) => (
+			format!("https://api.otakugifs.xyz/gif?reaction={}", reaction),
+			"/url",
+		),
+		SfwSource::Danbooru(tag) => (
+			format!(
+				"https://danbooru.donmai.us/posts/random.json?tags={}+rating:g",
+				tag
+			),
+			"/file_url",
+		),
+		SfwSource::Nekosia(category) => (
+			format!(
+				"https://api.nekosia.cat/api/v1/images/{}?rating=safe",
+				category
+			),
+			"/image/original/url",
+		),
+	};
+
+	let json: serde_json::Value = client
+		.get(&url)
+		.send()
+		.await?
+		.error_for_status()?
+		.json()
+		.await?;
+
+	json.pointer(pointer)
+		.and_then(|v| v.as_str())
+		.map(str::to_string)
+		.ok_or_else(|| anyhow!("No image found"))
+}
+
+pub async fn random_sfw_image_content<'a>(
+	image_type: String, title: String,
+) -> Result<EmbedsContents<'a>> {
+	let source =
+		sfw_source(&image_type).ok_or_else(|| anyhow!("Unknown image type {}", image_type))?;
+
+	let image_url = fetch_sfw_image_url(source).await?;
+
+	image_embed(image_url, title).await
 }
 
 pub async fn random_image_content<'a>(
@@ -49,13 +146,24 @@ pub async fn random_image_content<'a>(
 		.ok_or(anyhow!("No image found"))?
 		.to_string();
 
+	image_embed(image_url, title).await
+}
+
+async fn image_embed<'a>(image_url: String, title: String) -> Result<EmbedsContents<'a>> {
+	let extension = image_url
+		.rsplit('.')
+		.next()
+		.filter(|ext| matches!(*ext, "gif" | "png" | "jpg" | "jpeg" | "webp"))
+		.unwrap_or("gif")
+		.to_string();
+
 	let response = reqwest::get(image_url).await?;
 
 	let bytes = response.bytes().await?;
 
 	let uuid_name = Uuid::new_v4();
 
-	let filename = format!("{}.gif", uuid_name);
+	let filename = format!("{}.{}", uuid_name, extension);
 
 	let bytes = bytes.as_bytes().to_vec();
 	let file = CommandFiles::new(filename.clone(), bytes);
