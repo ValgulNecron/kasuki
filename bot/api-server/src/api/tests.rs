@@ -153,13 +153,13 @@ mod tests {
 		let token = encode(
 			&Header::default(),
 			&claims,
-			&EncodingKey::from_secret(&secret_bytes),
+			&EncodingKey::from_secret(&secret_bytes).unwrap(),
 		)
 		.unwrap();
 
 		let decoded = decode::<Claims>(
 			&token,
-			&DecodingKey::from_secret(&secret_bytes),
+			&DecodingKey::from_secret(&secret_bytes).unwrap(),
 			&Validation::new(jsonwebtoken::Algorithm::HS256),
 		)
 		.unwrap();
@@ -186,13 +186,13 @@ mod tests {
 		let token = encode(
 			&Header::default(),
 			&claims,
-			&EncodingKey::from_secret(&secret_bytes),
+			&EncodingKey::from_secret(&secret_bytes).unwrap(),
 		)
 		.unwrap();
 
 		let result = decode::<Claims>(
 			&token,
-			&DecodingKey::from_secret(&secret_bytes),
+			&DecodingKey::from_secret(&secret_bytes).unwrap(),
 			&Validation::new(jsonwebtoken::Algorithm::HS256),
 		);
 
