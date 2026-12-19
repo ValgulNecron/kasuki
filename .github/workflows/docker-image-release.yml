@@ -49,6 +49,9 @@ jobs:
           file: bot/Dockerfile
           push: true
           tags: ${{ secrets.DOCKER_HUB_USERNAME }}/kasuki:latest-${{ matrix.arch }}
+          # Disable provenance attestation so each per-arch tag is a plain image,
+          # not an image index, which `docker manifest create` refuses to amend
+          provenance: false
 
   manifest:
     runs-on: ubuntu-latest
